@@ -38,6 +38,19 @@ export interface Marker {
   y: number;
 }
 
+/**
+ * Strokes that come out as typed text in the letter's PDF, instead of handwriting (the game's
+ * playback still writes them out). Anchored by stroke ids, like markers, so deleting or
+ * redoing strokes can't break it: ids that are gone are just skipped.
+ */
+export interface TypedPart {
+  id: number;
+  /** The strokes it replaces in the PDF, in writing order. */
+  strokes: number[];
+  /** What it says. A blank line starts a new paragraph. */
+  text: string;
+}
+
 export interface Project {
   format: "letter-capture";
   version: 2;
@@ -47,10 +60,12 @@ export interface Project {
   /** Browser user agent, so we know which device produced the samples. */
   device: string;
   created: string;
-  /** Next free id for strokes and markers (they share one counter). */
+  /** Next free id for strokes, markers and typed parts (they share one counter). */
   nextId: number;
   strokes: Stroke[];
   markers: Marker[];
+  /** Parts set as type in the PDF. Optional in files from before it existed. */
+  typed: TypedPart[];
 }
 
 export function newProject(height = 40 * SHEET.rule, device = "", created = ""): Project {
@@ -64,6 +79,7 @@ export function newProject(height = 40 * SHEET.rule, device = "", created = ""):
     nextId: 1,
     strokes: [],
     markers: [],
+    typed: [],
   };
 }
 
@@ -92,7 +108,13 @@ export function migrate(raw: unknown): Project {
   }
   p.strokes = (o.strokes as Stroke[]).map((s) => ({ id: s.id, points: s.points }));
   p.markers = (o.markers ?? []).map((m) => ({ ...m }));
-  const maxId = Math.max(0, ...p.strokes.map((s) => s.id), ...p.markers.map((m) => m.id));
+  p.typed = (o.typed ?? []).map((t) => ({ id: t.id, strokes: [...t.strokes], text: String(t.text ?? "") }));
+  const maxId = Math.max(
+    0,
+    ...p.strokes.map((s) => s.id),
+    ...p.markers.map((m) => m.id),
+    ...p.typed.map((t) => t.id),
+  );
   p.nextId = Math.max(Number(o.nextId) || 0, maxId + 1);
   return p;
 }
@@ -122,4 +144,9 @@ export function bounds(s: Stroke): [number, number, number, number] {
 
 export function strokeIndex(p: Project, id: number): number {
   return p.strokes.findIndex((s) => s.id === id);
+}
+
+/** The typed part a stroke belongs to, if any. */
+export function typedPartOf(p: Project, strokeId: number): TypedPart | undefined {
+  return p.typed.find((t) => t.strokes.includes(strokeId));
 }

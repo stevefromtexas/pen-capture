@@ -1,7 +1,7 @@
 // Undo and redo. Every change to the project is a Command: plain data (so the history can
 // be saved and survive a reload) that knows how to apply and revert itself.
 
-import type { Marker, Project, Stroke } from "./project";
+import type { Marker, Project, Stroke, TypedPart } from "./project";
 
 export type Command =
   /** Put `stroke` at position `index` in the stroke sequence. */
@@ -12,6 +12,10 @@ export type Command =
   | { type: "deleteMarker"; marker: Marker; index: number }
   /** Any marker change: move, re-anchor, or kind toggle. */
   | { type: "changeMarker"; before: Marker; after: Marker }
+  | { type: "addTyped"; part: TypedPart }
+  | { type: "deleteTyped"; part: TypedPart; index: number }
+  /** A typed part's strokes or words changed. */
+  | { type: "changeTyped"; before: TypedPart; after: TypedPart }
   /** Several commands that undo together, in order. */
   | { type: "batch"; commands: Command[] }
   | { type: "setHeight"; before: number; after: number };
@@ -33,6 +37,17 @@ export function apply(p: Project, c: Command): void {
     case "changeMarker": {
       const i = p.markers.findIndex((m) => m.id === c.after.id);
       if (i >= 0) p.markers[i] = { ...c.after };
+      break;
+    }
+    case "addTyped":
+      p.typed.push(copyPart(c.part));
+      break;
+    case "deleteTyped":
+      p.typed.splice(c.index, 1);
+      break;
+    case "changeTyped": {
+      const i = p.typed.findIndex((t) => t.id === c.after.id);
+      if (i >= 0) p.typed[i] = copyPart(c.after);
       break;
     }
     case "batch":
@@ -63,6 +78,17 @@ export function revert(p: Project, c: Command): void {
       if (i >= 0) p.markers[i] = { ...c.before };
       break;
     }
+    case "addTyped":
+      p.typed = p.typed.filter((t) => t.id !== c.part.id);
+      break;
+    case "deleteTyped":
+      p.typed.splice(c.index, 0, copyPart(c.part));
+      break;
+    case "changeTyped": {
+      const i = p.typed.findIndex((t) => t.id === c.before.id);
+      if (i >= 0) p.typed[i] = copyPart(c.before);
+      break;
+    }
     case "batch":
       [...c.commands].reverse().forEach((sub) => revert(p, sub));
       break;
@@ -71,6 +97,9 @@ export function revert(p: Project, c: Command): void {
       break;
   }
 }
+
+/** A copy, so the project and the saved history never share a part's stroke list. */
+const copyPart = (t: TypedPart): TypedPart => ({ ...t, strokes: [...t.strokes] });
 
 /** Unlimited undo and redo. Doing something new clears the redo list. */
 export class History {

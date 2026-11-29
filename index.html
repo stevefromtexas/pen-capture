@@ -20,6 +20,7 @@
         <button id="delete" hidden>Delete</button>
         <button id="replace" hidden>Replace</button>
         <button id="insert-after" hidden>Insert after</button>
+        <button id="typed" hidden>Typed…</button>
         <button id="stop-inserting" hidden>Stop inserting</button>
         <button id="marker-kind" hidden>Make page break</button>
       </nav>
@@ -45,6 +46,18 @@
     <main id="paper">
       <canvas id="sheet"></canvas>
     </main>
+    <dialog id="typed-dialog">
+      <form method="dialog">
+        <p>In the PDF, the selected strokes become this text, typed. (The handwriting playback still writes them out.)</p>
+        <textarea id="typed-text" rows="8" placeholder="What these strokes say. A blank line starts a new paragraph."></textarea>
+        <div class="buttons">
+          <button value="remove" id="typed-remove">Back to handwriting</button>
+          <span class="sep"></span>
+          <button value="cancel">Cancel</button>
+          <button value="save" class="primary">Save</button>
+        </div>
+      </form>
+    </dialog>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

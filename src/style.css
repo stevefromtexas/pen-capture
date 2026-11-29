@@ -123,6 +123,66 @@ canvas {
   color: #ddd;
 }
 
+/* Typed…: the words a typed part becomes in the PDF. */
+#typed-dialog {
+  width: min(560px, 92vw);
+  border: 0;
+  border-radius: 10px;
+  padding: 14px;
+  background: #2b2b33;
+  color: #eee;
+  /* Typing needs selection and the callout menu (paste) back. */
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+#typed-dialog::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+
+#typed-dialog p {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #ccc;
+}
+
+#typed-dialog textarea {
+  width: 100%;
+  font: 16px/1.4 Georgia, serif; /* 16px or more: iPad Safari zooms in on smaller text fields */
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid #666;
+}
+
+#typed-dialog .buttons {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+#typed-dialog .sep {
+  flex: 1;
+}
+
+#typed-dialog button {
+  font: inherit;
+  padding: 8px 12px;
+  border: 1px solid #666;
+  border-radius: 6px;
+  background: #3c3c46;
+  color: #eee;
+}
+
+#typed-dialog .primary {
+  background: #e0247a;
+  border-color: #e0247a;
+}
+
+#typed-dialog [hidden] {
+  display: none;
+}
+
 details {
   margin-top: 4px;
   font-size: 12px;

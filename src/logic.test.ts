@@ -4,6 +4,7 @@ import { hitTest, inRect } from "./hit";
 import { allConflicts, anchorFor, conflicts, markerAt, place } from "./markers";
 import { migrate, newProject, takeId, toJson, type Marker, type Project, type Stroke } from "./project";
 import { addStroke, deleteStrokes, insertAfter, interleave, replace, validCursor } from "./sequence";
+import { markTyped, partsIn, unmarkTyped } from "./typed";
 
 /** A small handwritten-ish stroke sitting on writing line y: 8 units tall, 20 wide. */
 function stroke(p: Project, x: number, y: number): Stroke {
@@ -34,6 +35,19 @@ describe("project format", () => {
     expect(back.markers).toEqual(p.markers);
     expect(back.nextId).toBe(p.nextId);
     expect(migrate({ ...JSON.parse(toJson(p)), nextId: 1 }).nextId).toBe(3);
+  });
+
+  it("keeps typed parts through JSON, and counts their ids", () => {
+    const p = newProject();
+    const s = stroke(p, 30, 70);
+    p.strokes.push(s);
+    p.typed.push({ id: 7, strokes: [s.id], text: "Dear you" });
+    const back = migrate(JSON.parse(toJson(p)));
+    expect(back.typed).toEqual(p.typed);
+    expect(back.nextId).toBe(8);
+    // Files from before typed parts load with none.
+    const { typed: _, ...old } = JSON.parse(toJson(p));
+    expect(migrate(old).typed).toEqual([]);
   });
 
   it("rejects files that aren't captures", () => {
@@ -166,6 +180,67 @@ describe("markers", () => {
     p.markers.push({ id: 9, kind: "page", after: 2, y: 85 });
     expect(markerAt(p, 88, 8)).toBe(9);
     expect(markerAt(p, 120, 8)).toBeNull();
+  });
+});
+
+describe("typed parts", () => {
+  function line() {
+    const p = newProject();
+    const h = new History();
+    write(p, h, stroke(p, 30, 70), stroke(p, 60, 70), stroke(p, 90, 70), stroke(p, 120, 70));
+    return { p, h };
+  }
+
+  it("marks a selection as typed, in writing order, and undo takes it back", () => {
+    const { p, h } = line();
+    h.run(p, markTyped(p, new Set([3, 2]), "  two words \n")!);
+    expect(p.typed).toEqual([{ id: 5, strokes: [2, 3], text: "two words" }]);
+    h.undo(p);
+    expect(p.typed).toEqual([]);
+    h.redo(p);
+    expect(p.typed[0].strokes).toEqual([2, 3]);
+  });
+
+  it("changes a part's words and strokes when the selection touches it", () => {
+    const { p, h } = line();
+    h.run(p, markTyped(p, new Set([2, 3]), "first")!);
+    h.run(p, markTyped(p, new Set([3, 4]), "second")!);
+    expect(p.typed).toEqual([{ id: 5, strokes: [3, 4], text: "second" }]);
+    h.undo(p);
+    expect(p.typed).toEqual([{ id: 5, strokes: [2, 3], text: "first" }]);
+  });
+
+  it("merges parts a selection spans into the first, and undo splits them again", () => {
+    const { p, h } = line();
+    h.run(p, markTyped(p, new Set([1]), "one")!);
+    h.run(p, markTyped(p, new Set([3]), "three")!);
+    const before = JSON.parse(JSON.stringify(p.typed));
+    h.run(p, markTyped(p, new Set([1, 2, 3]), "all")!);
+    expect(p.typed).toEqual([{ id: 5, strokes: [1, 2, 3], text: "all" }]);
+    h.undo(p);
+    expect(p.typed).toEqual(before);
+  });
+
+  it("goes back to handwriting with no words, or Back to handwriting", () => {
+    const { p, h } = line();
+    h.run(p, markTyped(p, new Set([2]), "two")!);
+    h.run(p, markTyped(p, new Set([2]), "   ")!);
+    expect(p.typed).toEqual([]);
+    h.undo(p);
+    expect(partsIn(p, new Set([2])).length).toBe(1);
+    h.run(p, unmarkTyped(p, new Set([2]))!);
+    expect(p.typed).toEqual([]);
+    expect(unmarkTyped(p, new Set([2]))).toBeNull();
+    expect(markTyped(p, new Set([99]), "nothing selected")).toBeNull();
+  });
+
+  it("survives a save and reload with its history", () => {
+    const { p, h } = line();
+    h.run(p, markTyped(p, new Set([2]), "two")!);
+    const saved = JSON.parse(JSON.stringify({ project: p, history: h }));
+    const p2 = migrate(saved.project);
+    History.from(saved.history).undo(p2);
+    expect(p2.typed).toEqual([]);
   });
 });
 

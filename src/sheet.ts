@@ -12,6 +12,8 @@ const SELECTED = "#e0247a";
 const CONFLICT = "#e8a33d";
 const PARAGRAPH = "#2a9d8f";
 const PAGE = "#7b5cc4";
+/** Strokes that are typed in the PDF: the ink in a lighter blue, with a TYPED tag. */
+const TYPED = "#5b8fd6";
 
 /** What's highlighted on top of the ink. */
 export interface Overlay {
@@ -77,10 +79,12 @@ export class Sheet {
     for (const m of p.markers) {
       this.drawMarker(m.y, m.kind, m.id === o.markerSelected);
     }
+    const typed = new Set(p.typed.flatMap((t) => t.strokes));
     for (const s of p.strokes) {
-      const color = o.selected.has(s.id) ? SELECTED : o.conflicts.has(s.id) ? CONFLICT : INK;
+      const color = o.selected.has(s.id) ? SELECTED : o.conflicts.has(s.id) ? CONFLICT : typed.has(s.id) ? TYPED : INK;
       this.drawStroke(s.points, color);
     }
+    for (const t of p.typed) this.drawTypedTag(p, t.strokes);
     if (o.cursor) this.drawCursor(p, o.cursor);
     if (o.ghostY !== null) this.drawMarker(o.ghostY, "paragraph", true, 0.5);
     if (o.rect) {
@@ -141,6 +145,19 @@ export class Sheet {
       ctx.font = "6px sans-serif";
       ctx.fillText("PAGE", SHEET.width - SHEET.gutter + 2, y - 2);
     }
+    ctx.restore();
+  }
+
+  /** A TYPED tag in the right margin, level with a typed part's first stroke still there. */
+  private drawTypedTag(p: Project, strokes: number[]) {
+    const first = p.strokes.find((s) => strokes.includes(s.id));
+    if (!first) return;
+    const [, y0] = bounds(first);
+    const { ctx } = this;
+    ctx.save();
+    ctx.fillStyle = TYPED;
+    ctx.font = "6px sans-serif";
+    ctx.fillText("TYPED", SHEET.width - SHEET.gutter + 2, y0 + 6);
     ctx.restore();
   }
 

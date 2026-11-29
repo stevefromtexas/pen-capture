@@ -7,10 +7,11 @@ import { History, type Command } from "./history";
 import { hitTest, inRect } from "./hit";
 import { allConflicts, markerAt, place } from "./markers";
 import { openPreview, strokeFromPreview } from "./preview";
-import { bounds, LINES_PER_SCREEN, newProject, SHEET, strokeIndex, takeId, toJson, type Point, type Project, type Stroke } from "./project";
+import { bounds, LINES_PER_SCREEN, newProject, SHEET, strokeIndex, takeId, toJson, typedPartOf, type Point, type Project, type Stroke } from "./project";
 import { addStroke, deleteStrokes, insertAfter, replace, validCursor } from "./sequence";
 import { emptyOverlay, Sheet } from "./sheet";
 import * as storage from "./storage";
+import { markTyped, partsIn, unmarkTyped } from "./typed";
 
 type Mode = "write" | "select" | "markers";
 
@@ -88,6 +89,7 @@ function updateToolbar() {
   show("#delete", (mode === "select" && sel > 0) || (mode === "markers" && overlay.markerSelected !== null));
   show("#replace", mode === "select" && sel > 0);
   show("#insert-after", mode === "select" && sel > 0);
+  show("#typed", mode === "select" && sel > 0);
   show("#stop-inserting", overlay.cursor !== null);
   const marker = project.markers.find((m) => m.id === overlay.markerSelected);
   show("#marker-kind", mode === "markers" && marker !== undefined);
@@ -100,6 +102,11 @@ function updateToolbar() {
     markers: "Drag from the left margin to add a marker. Tap one to select it, drag it to move it.",
   };
   let status = hints[mode];
+  const typedHere = mode === "select" ? partsIn(project, overlay.selected) : [];
+  if (typedHere.length) {
+    const words = typedHere[0].text.replace(/\s+/g, " ");
+    status = `Typed in the PDF: “${words.length > 60 ? `${words.slice(0, 60)}…` : words}”`;
+  }
   if (overlay.cursor) {
     const after = overlay.cursor.after;
     status = `Inserting ${after === null ? "at the very start" : `after stroke ${after}`}. New strokes go there.`;
@@ -180,9 +187,11 @@ function penUp() {
     } else {
       const [x, y] = g.start;
       const id = hitTest(project.strokes, x, y, PICK_RADIUS);
+      // A tap on a typed part's stroke picks the whole part (to change its words, say).
+      const group = id === null ? [] : (typedPartOf(project, id)?.strokes ?? [id]);
       if (id === null) overlay.selected.clear();
-      else if (overlay.selected.has(id)) overlay.selected.delete(id);
-      else overlay.selected.add(id);
+      else if (overlay.selected.has(id)) group.forEach((s) => overlay.selected.delete(s));
+      else group.forEach((s) => overlay.selected.add(s));
     }
     overlay.rect = null;
     refresh();
@@ -251,6 +260,26 @@ on("#insert-after", () => {
   if (!last) return;
   overlay.cursor = insertAfter(project, last.id);
   setMode("write");
+});
+on("#typed", () => {
+  // The words of the part the selection touches, if it's already typed.
+  const [part] = partsIn(project, overlay.selected);
+  const dialog = $<HTMLDialogElement>("#typed-dialog");
+  $<HTMLTextAreaElement>("#typed-text").value = part?.text ?? "";
+  $("#typed-remove").hidden = !part;
+  dialog.returnValue = "";
+  dialog.showModal();
+});
+$<HTMLDialogElement>("#typed-dialog").addEventListener("close", () => {
+  const choice = $<HTMLDialogElement>("#typed-dialog").returnValue;
+  const selected = new Set(overlay.selected);
+  const command =
+    choice === "save"
+      ? markTyped(project, selected, $<HTMLTextAreaElement>("#typed-text").value)
+      : choice === "remove"
+        ? unmarkTyped(project, selected)
+        : null;
+  if (command) run(command);
 });
 on("#stop-inserting", () => {
   overlay.cursor = null;
@@ -353,10 +382,11 @@ on("#delete-letter", async () => {
   updateLetters();
 });
 on("#clear-sheet", () => {
-  if (!project.strokes.length && !project.markers.length) return;
+  if (!project.strokes.length && !project.markers.length && !project.typed.length) return;
   if (!confirm(`Clear everything in "${letterName()}"? (Undo brings it back.)`)) return;
   const commands: Command[] = [];
   project.markers.forEach((marker) => commands.push({ type: "deleteMarker", marker: { ...marker }, index: 0 }));
+  project.typed.forEach((part) => commands.push({ type: "deleteTyped", part: { ...part, strokes: [...part.strokes] }, index: 0 }));
   commands.push(deleteStrokes(project, new Set(project.strokes.map((s) => s.id))).command);
   overlay.cursor = null;
   run({ type: "batch", commands });
